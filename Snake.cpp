@@ -9,9 +9,9 @@ const int DOWN = 1;
 const int LEFT = 2;
 const int RIGHT = 3;
 
-int snake_dir = DOWN
+int snake_dir = DOWN;
 
-bool isRunning = true
+bool isRunning = true;
 
 char map[] =
 "################\n"
@@ -38,6 +38,34 @@ int main()
     
 	while (isRunning) {
 
+        if (GetKeyState('W') & 0x8000)
+        {
+            if (snake_dir != DOWN) {
+                snake_dir = UP;
+            }
+        }
+        if (GetKeyState('A') & 0x8000)
+        {
+            if (snake_dir != RIGHT) {
+                snake_dir = LEFT;
+            }
+        }
+        if (GetKeyState('S') & 0x8000)
+        {
+            if (snake_dir != UP) {
+                snake_dir = DOWN;
+            }
+        }
+        if (GetKeyState('D') & 0x8000)
+        {
+            if (snake_dir != LEFT) {
+                snake_dir = RIGHT;
+            }
+        }
+		for (int i = 0; i < snake_len; ++i) {
+			map[snake_y[i] * WIDTH + snake_x[i]] = snake;
+		}
+		std::count << map;
 	}
 }
 
