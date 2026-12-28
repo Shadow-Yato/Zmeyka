@@ -11,6 +11,8 @@ const int RIGHT = 3;
 
 int snake_dir = DOWN
 
+bool isRunning = true
+
 char map[] =
 "################\n"
 "#              #\n"
@@ -22,6 +24,12 @@ char map[] =
 "#              #\n"
 "#              #\n"
 "################\n";
+
+char shake = 'O';   
+int shake_x[MAX_LEN_SNAKE] = { 0 };
+int shake_y[MAX_LEN_SNAKE] = { 0 };
+int snake_len = 1;
+
 
 int main()
 {
