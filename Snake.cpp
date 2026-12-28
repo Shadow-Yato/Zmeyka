@@ -33,6 +33,11 @@ int snake_len = 1;
 
 int main()
 {
-    std::cout << "Hello World!\n";
+	snake_x[0] = WIDTH / 2;
+	snake_y[0] = HEIGHT / 2;
+    
+	while (isRunning) {
+
+	}
 }
 
