@@ -1,7 +1,18 @@
-﻿#include <iostream>
+﻿
+#include <iostream>
 #include <Windows.h>
 #include <ctime>
-// ПРАКТИКА #1 ЗМЕЙКА В КОНСОЛИ
+#include <cstdlib>
+#include <chrono>
+#include <thread>
+
+using namespace std;
+
+/******************************
+* Автор: [Фамилия Имя]
+* Задание: Змейка в консоли
+* Практика: №1
+******************************/
 
 void gotoxy(int x, int y) {
     COORD pos = { (SHORT)x, (SHORT)y };
@@ -11,14 +22,14 @@ void gotoxy(int x, int y) {
 
 const int WIDTH = 17;
 const int HEIGHT = 10;
-const int MAX_LEN_SNAKE = (WIDTH - 3) * (HEIGHT - 2);
+const int maxSnakeLength = (WIDTH - 3) * (HEIGHT - 2);
 
 const int UP = 0;
 const int DOWN = 1;
 const int LEFT = 2;
 const int RIGHT = 3;
 
-int snake_dir = UP;
+int snakeDir = DOWN;
 
 bool isRunning = true;
 
@@ -35,93 +46,185 @@ char map[] =
 "################\n";
 
 char snake = 'O';
-int snake_x[MAX_LEN_SNAKE] = { 0 };
-int snake_y[MAX_LEN_SNAKE] = { 0 };
-int snake_len = 1;
-int food_x = 1 + (rand() % (WIDTH - 3));
-int food_y = 1 + (rand() % (HEIGHT - 2));
+int snakeX[maxSnakeLength] = { 0 };
+int snakeY[maxSnakeLength] = { 0 };
+int snakeLength = 1;
+
+int foodX = 0;
+int foodY = 0;
 char food = '*';
 
-int main()
-{
-    snake_x[0] = WIDTH / 2;
-    snake_y[0] = HEIGHT / 2;
-    double time = clock();
-
-    while (isRunning) {
-
-        if (GetKeyState('W') & 0x8000)
-        {
-            if (snake_dir != DOWN) {
-                snake_dir = UP;
-            }
+// Проверяем, занята ли клетка змейкой.
+bool isSnakeCell(int x, int y) {
+    for (int segmentIndex = 0; segmentIndex < snakeLength; ++segmentIndex) {
+        if (snakeX[segmentIndex] == x && snakeY[segmentIndex] == y) {
+            return true;
         }
-        if (GetKeyState('A') & 0x8000)
-        {
-            if (snake_dir != RIGHT) {
-                snake_dir = LEFT;
-            }
-        }
-        if (GetKeyState('S') & 0x8000)
-        {
-            if (snake_dir != UP) {
-                snake_dir = DOWN;
-            }
-        }
-        if (GetKeyState('D') & 0x8000)
-        {
-            if (snake_dir != LEFT) {
-                snake_dir = RIGHT;
-            }
-        }
+    }
 
-        if ((clock() - time) / CLOCKS_PER_SEC >= 0.3) {
-            time = clock();
-            if (snake_x[0] == food_x && snake_y[0] == food_y) {
-                ++snake_len;
-                food_x = 1 + (rand() % (WIDTH - 3));
-                food_y = 1 + (rand() % (HEIGHT - 2));
-            }
-            for (int i = snake_len - 2; i >= 0; --i) {
-                snake_x[i + 1] = snake_x[i];
-                snake_y[i + 1] = snake_y[i];
-            }
+    return false;
+}
 
-            if (snake_dir == UP) {
-                --snake_y[0];
-            }
-            if (snake_dir == DOWN) {
-                ++snake_y[0];
-            }
-            if (snake_dir == RIGHT) {
-                ++snake_x[0];
-            }
-            if (snake_dir == LEFT) {
-                --snake_x[0];
-            }
+// Размещаем еду в свободной клетке.
+bool placeFood() {
+    int freeCellCount = 0;
 
-            if (snake_x[0] == 0 || snake_y[0] == 0 || snake_x[0] == WIDTH - 2 || snake_y[0] == HEIGHT - 1) {
-                isRunning = false;
-            }
-            for (int i = 1; i < snake_len; ++i) {
-                if (snake_x[0] == snake_x[i] && snake_y[0] == snake_y[i]) {
-                    isRunning = false;
-                    i = snake_len;
-                }
-            }
-            gotoxy(0, 0);
-            std::cout << "Length: " << snake_len << std::endl;
-            map[food_y * WIDTH + food_x] = food;
-            for (int i = 0; i < snake_len; ++i) {
-                map[snake_y[i] * WIDTH + snake_x[i]] = snake;
-            }
-            std::cout << map;
-            for (int i = 0; i < snake_len; ++i) {
-                map[snake_y[i] * WIDTH + snake_x[i]] = ' ';
+    for (int y = 1; y < HEIGHT - 1; ++y) {
+        for (int x = 1; x < WIDTH - 2; ++x) {
+            if (!isSnakeCell(x, y)) {
+                ++freeCellCount;
             }
         }
     }
+
+    if (freeCellCount == 0) {
+        return false;
+    }
+
+    int targetCell = rand() % freeCellCount;
+
+    for (int y = 1; y < HEIGHT - 1; ++y) {
+        for (int x = 1; x < WIDTH - 2; ++x) {
+            if (!isSnakeCell(x, y)) {
+                if (targetCell == 0) {
+                    foodX = x;
+                    foodY = y;
+                    return true;
+                }
+
+                --targetCell;
+            }
+        }
+    }
+
+    return false;
+}
+
+// Очищаем внутреннюю часть игрового поля.
+void clearMap() {
+    for (int y = 1; y < HEIGHT - 1; ++y) {
+        for (int x = 1; x < WIDTH - 2; ++x) {
+            map[y * WIDTH + x] = ' ';
+        }
+    }
+}
+
+// Выводим игровое поле.
+void drawMap() {
+    clearMap();
+
+    map[foodY * WIDTH + foodX] = food;
+
+    for (int segmentIndex = 0; segmentIndex < snakeLength; ++segmentIndex) {
+        map[snakeY[segmentIndex] * WIDTH + snakeX[segmentIndex]] = snake;
+    }
+
+    gotoxy(0, 0);
+    cout << "Length: " << snakeLength << endl;
+    cout << map;
+}
+
+int main() {
+    srand(static_cast<unsigned int>(time(nullptr)));
+
+    snakeX[0] = WIDTH / 2;
+    snakeY[0] = HEIGHT / 2;
+
+    placeFood();
+
+    auto lastMoveTime = chrono::steady_clock::now();
+
+    while (isRunning) {
+
+        // Управление змейкой.
+        if (GetKeyState('W') & 0x8000) {
+            if (snakeDir != DOWN) {
+                snakeDir = UP;
+            }
+        }
+
+        if (GetKeyState('A') & 0x8000) {
+            if (snakeDir != RIGHT) {
+                snakeDir = LEFT;
+            }
+        }
+
+        if (GetKeyState('S') & 0x8000) {
+            if (snakeDir != UP) {
+                snakeDir = DOWN;
+            }
+        }
+
+        if (GetKeyState('D') & 0x8000) {
+            if (snakeDir != LEFT) {
+                snakeDir = RIGHT;
+            }
+        }
+
+        auto currentTime = chrono::steady_clock::now();
+
+        if (currentTime - lastMoveTime >= chrono::milliseconds(300)) {
+            lastMoveTime = currentTime;
+
+            // Проверяем, съела ли змейка еду.
+            if (snakeX[0] == foodX && snakeY[0] == foodY) {
+                if (snakeLength < maxSnakeLength) {
+                    ++snakeLength;
+
+                    if (!placeFood()) {
+                        isRunning = false;
+                    }
+                }
+            }
+
+            // Перемещаем тело змейки.
+            for (int segmentIndex = snakeLength - 2; segmentIndex >= 0; --segmentIndex) {
+                snakeX[segmentIndex + 1] = snakeX[segmentIndex];
+                snakeY[segmentIndex + 1] = snakeY[segmentIndex];
+            }
+
+            // Перемещаем голову змейки.
+            if (snakeDir == UP) {
+                --snakeY[0];
+            }
+
+            if (snakeDir == DOWN) {
+                ++snakeY[0];
+            }
+
+            if (snakeDir == RIGHT) {
+                ++snakeX[0];
+            }
+
+            if (snakeDir == LEFT) {
+                --snakeX[0];
+            }
+
+            // Проверяем столкновение со стенами.
+            if (snakeX[0] == 0 || snakeY[0] == 0 ||
+                snakeX[0] == WIDTH - 2 || snakeY[0] == HEIGHT - 1) {
+                isRunning = false;
+            }
+
+            // Проверяем столкновение с собственным телом.
+            for (int segmentIndex = 1; segmentIndex < snakeLength; ++segmentIndex) {
+                if (snakeX[0] == snakeX[segmentIndex] &&
+                    snakeY[0] == snakeY[segmentIndex]) {
+                    isRunning = false;
+                    break;
+                }
+            }
+
+            drawMap();
+        }
+
+        this_thread::sleep_for(chrono::milliseconds(1));
+    }
+
     gotoxy(1, HEIGHT / 2);
-    std::cout << "YOU SCORE IS " << snake_len;
-    gotoxy(WIDTH, HEIGHT);
+    cout << "YOUR SCORE IS " << snakeLength;
+
+    gotoxy(0, HEIGHT + 1);
+
+    return 0;
 }
