@@ -1,58 +1,56 @@
-﻿
 #include <iostream>
 #include <Windows.h>
-#include <ctime>
+#include <vector>
+#include <string>
 #include <cstdlib>
+#include <ctime>
 #include <chrono>
 #include <thread>
 
 using namespace std;
 
+const int maxCells = 112;
+const int screenWidth = 60;
+const int screenHeight = 24;
+const int moveDelay = 300;
+const int frameDelay = 1;
+const int startLength = 3;
+const int startColumn = 6;
+const int startRow = 4;
+const int pointsPerApple = 10;
+const int applesPerObstacle = 5;
+const int movesPerRotation = 10;
+const int textLeft = 2;
+const int fieldLeft = 2;
+const int fieldTop = 7;
+const int keyPressedMask = 0x8000;
 
-void gotoxy(int x, int y) {
-    COORD pos = { (SHORT)x, (SHORT)y };
-    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    SetConsoleCursorPosition(output, pos);
-}
+struct Point {
+    int column;
+    int row;
+};
 
-const int WIDTH = 17;
-const int HEIGHT = 10;
-const int maxSnakeLength = (WIDTH - 3) * (HEIGHT - 2);
+int width = 14;
+int height = 8;
+Point snake[maxCells];
+int snakeLength = startLength;
+Point food;
+vector<Point> obstacles;
 
-const int UP = 0;
-const int DOWN = 1;
-const int LEFT = 2;
-const int RIGHT = 3;
+int columnStep = 1;
+int rowStep = 0;
+int apples = 0;
+int moves = 0;
+int score = 0;
 
-int snakeDir = DOWN;
+bool walls = true;
+bool running = true;
+bool oldSwitchKey = false;
+HANDLE console;
 
-bool isRunning = true;
-
-char map[] =
-"################\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"#              #\n"
-"################\n";
-
-char snake = 'O';
-int snakeX[maxSnakeLength] = { 0 };
-int snakeY[maxSnakeLength] = { 0 };
-int snakeLength = 1;
-
-int foodX = 0;
-int foodY = 0;
-char food = '*';
-
-// Проверяем, занята ли клетка змейкой.
-bool isSnakeCell(int x, int y) {
-    for (int segmentIndex = 0; segmentIndex < snakeLength; ++segmentIndex) {
-        if (snakeX[segmentIndex] == x && snakeY[segmentIndex] == y) {
+bool isSnake(int column, int row) {
+    for (int partIndex = 0; partIndex < snakeLength; ++partIndex) {
+        if (snake[partIndex].column == column && snake[partIndex].row == row) {
             return true;
         }
     }
@@ -60,166 +58,338 @@ bool isSnakeCell(int x, int y) {
     return false;
 }
 
-// Размещаем еду в свободной клетке.
-bool placeFood() {
-    int freeCellCount = 0;
-
-    for (int y = 1; y < HEIGHT - 1; ++y) {
-        for (int x = 1; x < WIDTH - 2; ++x) {
-            if (!isSnakeCell(x, y)) {
-                ++freeCellCount;
-            }
-        }
-    }
-
-    if (freeCellCount == 0) {
-        return false;
-    }
-
-    int targetCell = rand() % freeCellCount;
-
-    for (int y = 1; y < HEIGHT - 1; ++y) {
-        for (int x = 1; x < WIDTH - 2; ++x) {
-            if (!isSnakeCell(x, y)) {
-                if (targetCell == 0) {
-                    foodX = x;
-                    foodY = y;
-                    return true;
-                }
-
-                --targetCell;
-            }
+bool isObstacle(int column, int row) {
+    for (int obstacleIndex = 0; obstacleIndex < (int)obstacles.size(); ++obstacleIndex) {
+        if (obstacles[obstacleIndex].column == column && obstacles[obstacleIndex].row == row) {
+            return true;
         }
     }
 
     return false;
 }
 
-// Очищаем внутреннюю часть игрового поля.
-void clearMap() {
-    for (int y = 1; y < HEIGHT - 1; ++y) {
-        for (int x = 1; x < WIDTH - 2; ++x) {
-            map[y * WIDTH + x] = ' ';
+vector<Point> getFreeCells() {
+    vector<Point> cells;
+
+    for (int row = 0; row < height; ++row) {
+        for (int column = 0; column < width; ++column) {
+            if (!isSnake(column, row) && !isObstacle(column, row)) {
+                cells.push_back({ column, row });
+            }
+        }
+    }
+
+    return cells;
+}
+
+bool placeFood() {
+    vector<Point> cells;
+    cells = getFreeCells();
+
+    if (cells.empty()) {
+        return false;
+    }
+
+    food = cells[rand() % cells.size()];
+    return true;
+}
+
+void placeObstacle() {
+    vector<Point> cells;
+    cells = getFreeCells();
+
+    if (cells.size() <= 1) {
+        return;
+    }
+
+    obstacles.push_back(cells[rand() % cells.size()]);
+}
+
+void rotatePoint(Point& point, int oldHeight) {
+    int oldColumn;
+    oldColumn = point.column;
+
+    point.column = oldHeight - 1 - point.row;
+    point.row = oldColumn;
+}
+
+void rotateField() {
+    int oldColumnStep;
+
+    for (int partIndex = 0; partIndex < snakeLength; ++partIndex) {
+        rotatePoint(snake[partIndex], height);
+    }
+
+    for (int obstacleIndex = 0; obstacleIndex < (int)obstacles.size(); ++obstacleIndex) {
+        rotatePoint(obstacles[obstacleIndex], height);
+    }
+
+    rotatePoint(food, height);
+
+    oldColumnStep = columnStep;
+    columnStep = -rowStep;
+    rowStep = oldColumnStep;
+
+    swap(width, height);
+}
+
+void putSymbol(vector<char>& screen, int column, int row, char symbol) {
+    if (column >= 0 && column < screenWidth && row >= 0 && row < screenHeight) {
+        screen[row * screenWidth + column] = symbol;
+    }
+}
+
+void putText(vector<char>& screen, int column, int row, string message) {
+    for (int symbolIndex = 0; symbolIndex < (int)message.size(); ++symbolIndex) {
+        putSymbol(screen, column + symbolIndex, row, message[symbolIndex]);
+    }
+}
+
+void drawInfo(vector<char>& screen) {
+    int textRow = 0;
+
+    putText(screen, textLeft, textRow, "=== SNAKE GAME ===");
+    putText(screen, textLeft, ++textRow, "W A S D - movement");
+    putText(screen, textLeft, ++textRow, "B - switch wall mode");
+    putText(screen, textLeft, ++textRow, "ESC - exit");
+    putText(screen, textLeft, ++textRow, "Score: " + to_string(score));
+}
+
+char getCellSymbol(int column, int row) {
+    char symbol = ' ';
+
+    if (food.column == column && food.row == row) {
+        symbol = '*';
+    }
+
+    if (isObstacle(column, row)) {
+        symbol = 'X';
+    }
+
+    for (int partIndex = 0; partIndex < snakeLength; ++partIndex) {
+        if (snake[partIndex].column == column && snake[partIndex].row == row) {
+            if (partIndex == 0) {
+                symbol = 'O';
+            }
+            else {
+                symbol = 'o';
+            }
+        }
+    }
+
+    return symbol;
+}
+
+void drawField(vector<char>& screen) {
+    for (int column = 0; column < width + 2; ++column) {
+        putSymbol(screen, fieldLeft + column, fieldTop, '#');
+        putSymbol(screen, fieldLeft + column, fieldTop + height + 1, '#');
+    }
+
+    for (int row = 0; row < height; ++row) {
+        putSymbol(screen, fieldLeft, fieldTop + row + 1, '#');
+        putSymbol(screen, fieldLeft + width + 1, fieldTop + row + 1, '#');
+
+        for (int column = 0; column < width; ++column) {
+            putSymbol(screen, fieldLeft + column + 1, fieldTop + row + 1, getCellSymbol(column, row));
         }
     }
 }
 
-// Выводим игровое поле.
 void drawMap() {
-    clearMap();
+    vector<char> screen(screenWidth * screenHeight, ' ');
+    COORD position;
+    DWORD written;
 
-    map[foodY * WIDTH + foodX] = food;
+    drawInfo(screen);
+    drawField(screen);
 
-    for (int segmentIndex = 0; segmentIndex < snakeLength; ++segmentIndex) {
-        map[snakeY[segmentIndex] * WIDTH + snakeX[segmentIndex]] = snake;
+    for (int row = 0; row < screenHeight; ++row) {
+        position = { 0, (SHORT)row };
+
+        WriteConsoleOutputCharacterA(
+            console,
+            screen.data() + row * screenWidth,
+            screenWidth,
+            position,
+            &written
+        );
+    }
+}
+
+bool isKeyPressed(int key) {
+    return (GetAsyncKeyState(key) & keyPressedMask) != 0;
+}
+
+void setDirection(int newColumnStep, int newRowStep) {
+    if (newColumnStep != -columnStep || newRowStep != -rowStep) {
+        columnStep = newColumnStep;
+        rowStep = newRowStep;
+    }
+}
+
+void readInput() {
+    bool newSwitchKey;
+
+    if (isKeyPressed('W')) {
+        setDirection(0, -1);
+    }
+    else if (isKeyPressed('S')) {
+        setDirection(0, 1);
+    }
+    else if (isKeyPressed('A')) {
+        setDirection(-1, 0);
+    }
+    else if (isKeyPressed('D')) {
+        setDirection(1, 0);
     }
 
-    gotoxy(0, 0);
-    cout << "Length: " << snakeLength << endl;
-    cout << map;
+    newSwitchKey = isKeyPressed('B');
+
+    if (newSwitchKey && !oldSwitchKey) {
+        walls = !walls;
+    }
+
+    oldSwitchKey = newSwitchKey;
+
+    if (isKeyPressed(VK_ESCAPE)) {
+        running = false;
+    }
+}
+
+bool hitBody(int column, int row, bool eating) {
+    int limit = snakeLength;
+
+    if (!eating) {
+        --limit;
+    }
+
+    for (int partIndex = 1; partIndex < limit; ++partIndex) {
+        if (snake[partIndex].column == column && snake[partIndex].row == row) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void moveSnake() {
+    int column;
+    int row;
+    int newLength;
+    bool eating;
+
+    column = snake[0].column + columnStep;
+    row = snake[0].row + rowStep;
+
+    if (!walls) {
+        if (column < 0) {
+            column = width - 1;
+        }
+        if (column >= width) {
+            column = 0;
+        }
+        if (row < 0) {
+            row = height - 1;
+        }
+        if (row >= height) {
+            row = 0;
+        }
+    }
+    else if (column < 0 || column >= width || row < 0 || row >= height) {
+        running = false;
+        return;
+    }
+
+    eating = column == food.column && row == food.row;
+
+    if (isObstacle(column, row) || hitBody(column, row, eating)) {
+        running = false;
+        return;
+    }
+
+    if (eating && snakeLength >= maxCells) {
+        running = false;
+        return;
+    }
+
+    newLength = snakeLength;
+
+    if (eating) {
+        ++newLength;
+    }
+
+    for (int partIndex = newLength - 1; partIndex > 0; --partIndex) {
+        snake[partIndex] = snake[partIndex - 1];
+    }
+
+    snake[0] = { column, row };
+
+    if (eating) {
+        ++snakeLength;
+        ++apples;
+        score += pointsPerApple;
+
+        if (apples % applesPerObstacle == 0) {
+            placeObstacle();
+        }
+
+        if (!placeFood()) {
+            running = false;
+            return;
+        }
+    }
+
+    ++moves;
+
+    if (moves % movesPerRotation == 0) {
+        rotateField();
+    }
 }
 
 int main() {
-    srand(static_cast<unsigned int>(time(nullptr)));
+    CONSOLE_CURSOR_INFO cursorInfo;
+    COORD position;
+    chrono::steady_clock::time_point lastMove;
+    chrono::steady_clock::time_point now;
 
-    snakeX[0] = WIDTH / 2;
-    snakeY[0] = HEIGHT / 2;
+    console = GetStdHandle(STD_OUTPUT_HANDLE);
+    SetConsoleTitleA("Snake Game");
+    srand((unsigned int)time(nullptr));
 
-    placeFood();
+    GetConsoleCursorInfo(console, &cursorInfo);
+    cursorInfo.bVisible = FALSE;
+    SetConsoleCursorInfo(console, &cursorInfo);
 
-    auto lastMoveTime = chrono::steady_clock::now();
+    for (int partIndex = 0; partIndex < startLength; ++partIndex) {
+        snake[partIndex] = { startColumn - partIndex, startRow };
+    }
 
-    while (isRunning) {
+    if (!placeFood()) {
+        return 0;
+    }
 
-        // Управление змейкой.
-        if (GetKeyState('W') & 0x8000) {
-            if (snakeDir != DOWN) {
-                snakeDir = UP;
-            }
-        }
+    drawMap();
+    lastMove = chrono::steady_clock::now();
 
-        if (GetKeyState('A') & 0x8000) {
-            if (snakeDir != RIGHT) {
-                snakeDir = LEFT;
-            }
-        }
+    while (running) {
+        readInput();
+        now = chrono::steady_clock::now();
 
-        if (GetKeyState('S') & 0x8000) {
-            if (snakeDir != UP) {
-                snakeDir = DOWN;
-            }
-        }
-
-        if (GetKeyState('D') & 0x8000) {
-            if (snakeDir != LEFT) {
-                snakeDir = RIGHT;
-            }
-        }
-
-        auto currentTime = chrono::steady_clock::now();
-
-        if (currentTime - lastMoveTime >= chrono::milliseconds(300)) {
-            lastMoveTime = currentTime;
-
-            // Проверяем, съела ли змейка еду.
-            if (snakeX[0] == foodX && snakeY[0] == foodY) {
-                if (snakeLength < maxSnakeLength) {
-                    ++snakeLength;
-
-                    if (!placeFood()) {
-                        isRunning = false;
-                    }
-                }
-            }
-
-            // Перемещаем тело змейки.
-            for (int segmentIndex = snakeLength - 2; segmentIndex >= 0; --segmentIndex) {
-                snakeX[segmentIndex + 1] = snakeX[segmentIndex];
-                snakeY[segmentIndex + 1] = snakeY[segmentIndex];
-            }
-
-            // Перемещаем голову змейки.
-            if (snakeDir == UP) {
-                --snakeY[0];
-            }
-
-            if (snakeDir == DOWN) {
-                ++snakeY[0];
-            }
-
-            if (snakeDir == RIGHT) {
-                ++snakeX[0];
-            }
-
-            if (snakeDir == LEFT) {
-                --snakeX[0];
-            }
-
-            // Проверяем столкновение со стенами.
-            if (snakeX[0] == 0 || snakeY[0] == 0 ||
-                snakeX[0] == WIDTH - 2 || snakeY[0] == HEIGHT - 1) {
-                isRunning = false;
-            }
-
-            // Проверяем столкновение с собственным телом.
-            for (int segmentIndex = 1; segmentIndex < snakeLength; ++segmentIndex) {
-                if (snakeX[0] == snakeX[segmentIndex] &&
-                    snakeY[0] == snakeY[segmentIndex]) {
-                    isRunning = false;
-                    break;
-                }
-            }
-
+        if (chrono::duration_cast<chrono::milliseconds>(now - lastMove).count() >= moveDelay) {
+            moveSnake();
+            lastMove = now;
             drawMap();
         }
 
-        this_thread::sleep_for(chrono::milliseconds(1));
+        this_thread::sleep_for(chrono::milliseconds(frameDelay));
     }
 
-    gotoxy(1, HEIGHT / 2);
-    cout << "YOUR SCORE IS " << snakeLength;
-
-    gotoxy(0, HEIGHT + 1);
+    // Below the field even when it is rotated
+    position = { 0, (SHORT)(screenHeight - 1) };
+    SetConsoleCursorPosition(console, position);
+    cout << "GAME OVER! Score: " << score << endl;
+    system("pause");
 
     return 0;
 }
